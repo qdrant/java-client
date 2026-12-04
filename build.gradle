@@ -21,7 +21,7 @@ plugins {
 	id 'com.google.protobuf' version '0.10.1'
 	id 'net.ltgt.errorprone' version '5.2.0'
 	id 'io.github.gradle-nexus.publish-plugin' version '2.0.0'
-	id 'com.diffplug.spotless' version '8.11.0'
+	id 'com.diffplug.spotless' version '8.12.0'
 }
 
 group = 'io.qdrant'
@@ -79,7 +79,7 @@ jar {
 	}
 }
 
-def grpcVersion = '1.85.1'
+def grpcVersion = '1.86.0'
 def protocVersion = '3.25.5'
 def slf4jVersion = '2.0.20'
 def testcontainersVersion = '1.21.4'
@@ -101,7 +101,7 @@ dependencies {
 	testImplementation "io.grpc:grpc-testing:${grpcVersion}"
 	testImplementation "org.junit.jupiter:junit-jupiter-api:${jUnitVersion}"
 	testImplementation "org.junit.jupiter:junit-jupiter-params:${jUnitVersion}"
-	testImplementation "org.mockito:mockito-core:5.24.0"
+	testImplementation "org.mockito:mockito-core:5.25.0"
 	testImplementation "org.slf4j:slf4j-nop:${slf4jVersion}"
 	testImplementation "org.testcontainers:qdrant:${testcontainersVersion}"
 	testImplementation "org.testcontainers:junit-jupiter:${testcontainersVersion}"
