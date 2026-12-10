@@ -15,6 +15,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import io.grpc.Status;
 import io.qdrant.client.grpc.Common.Filter;
 import io.qdrant.client.grpc.Points.CountPoints;
+import io.qdrant.client.grpc.Points.FacetCounts;
+import io.qdrant.client.grpc.Points.FacetHit;
 import io.qdrant.client.grpc.Points.GetPoints;
 import io.qdrant.client.grpc.Points.PointStruct;
 import io.qdrant.client.grpc.Points.PointsIdsList;
@@ -198,6 +200,19 @@ class QdrantServerlessClientTest {
                         .build())
                 .get()
             == 1);
+
+    eventually(() -> {
+      List<FacetHit> hits =
+          client
+              .facetAsync(
+                  FacetCounts.newBuilder()
+                      .setCollectionName(collectionName)
+                      .setKey("color")
+                      .setExact(true)
+                      .build())
+              .get();
+      return hits.size() == 2 && hits.stream().allMatch(hit -> hit.getCount() == 1);
+    });
 
     eventually(() -> {
       List<ScoredPoint> hits =

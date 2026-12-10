@@ -13,6 +13,8 @@ import io.qdrant.client.grpc.Points.CountPoints;
 import io.qdrant.client.grpc.Points.DeletePayloadPoints;
 import io.qdrant.client.grpc.Points.DeletePointVectors;
 import io.qdrant.client.grpc.Points.DeletePoints;
+import io.qdrant.client.grpc.Points.FacetCounts;
+import io.qdrant.client.grpc.Points.FacetHit;
 import io.qdrant.client.grpc.Points.GetPoints;
 import io.qdrant.client.grpc.Points.PointGroup;
 import io.qdrant.client.grpc.Points.PointStruct;
@@ -628,6 +630,32 @@ public class QdrantServerlessClient implements AutoCloseable {
    */
   public ListenableFuture<Long> countAsync(CountPoints request, @Nullable Duration timeout) {
     return points.countAsync(request, timeout);
+  }
+
+  /**
+   * Perform facet counts. For each value in the field, count the number of points that have this
+   * value and match the conditions. The field needs a payload index that supports exact match
+   * (keyword, integer with lookup, uuid or bool).
+   *
+   * @param request The facet counts request.
+   * @return a new instance of {@link ListenableFuture}
+   */
+  public ListenableFuture<List<FacetHit>> facetAsync(FacetCounts request) {
+    return facetAsync(request, null);
+  }
+
+  /**
+   * Perform facet counts. For each value in the field, count the number of points that have this
+   * value and match the conditions. The field needs a payload index that supports exact match
+   * (keyword, integer with lookup, uuid or bool).
+   *
+   * @param request The facet counts request.
+   * @param timeout The timeout for the call.
+   * @return a new instance of {@link ListenableFuture}
+   */
+  public ListenableFuture<List<FacetHit>> facetAsync(
+      FacetCounts request, @Nullable Duration timeout) {
+    return points.facetAsync(request, timeout);
   }
 
   /**
