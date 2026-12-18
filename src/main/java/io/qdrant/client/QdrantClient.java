@@ -2973,7 +2973,11 @@ public class QdrantClient implements AutoCloseable {
    * Universally query points in batch. Covers all capabilities of search, recommend, discover,
    * filters. Also enables hybrid and multi-stage queries.
    *
-   * @param request The batch query request.
+   * @param request The batch query request. With {@link QueryBatchPoints#getOnError()} set to
+   *     {@code BatchErrorMode.FailQuery}, a query that fails on its own, such as one that
+   *     references a missing point, gets its error in its {@link BatchResult} and the other queries
+   *     still run. Check {@link BatchResult#hasError()} on each result. Timeouts, unavailable
+   *     shards and strict mode errors still fail the future.
    * @return a new instance of {@link ListenableFuture}
    */
   public ListenableFuture<List<BatchResult>> queryBatchAsync(QueryBatchPoints request) {
@@ -2984,7 +2988,11 @@ public class QdrantClient implements AutoCloseable {
    * Universally query points in batch. Covers all capabilities of search, recommend, discover,
    * filters. Also enables hybrid and multi-stage queries.
    *
-   * @param request The batch query request.
+   * @param request The batch query request. With {@link QueryBatchPoints#getOnError()} set to
+   *     {@code BatchErrorMode.FailQuery}, a query that fails on its own, such as one that
+   *     references a missing point, gets its error in its {@link BatchResult} and the other queries
+   *     still run. Check {@link BatchResult#hasError()} on each result. Timeouts, unavailable
+   *     shards and strict mode errors still fail the future.
    * @param timeout The timeout for the call.
    * @return a new instance of {@link ListenableFuture}
    */
@@ -3140,7 +3148,9 @@ public class QdrantClient implements AutoCloseable {
   }
 
   /**
-   * Create snapshot for a given collection.
+   * Create snapshot for a given collection. Waits until the snapshot is created. To create it in
+   * the background, call {@code grpcClient().snapshots().create(...)} with {@code wait} set to
+   * false.
    *
    * @param collectionName The name of the collection.
    * @param timeout The timeout for the call.
@@ -3200,7 +3210,9 @@ public class QdrantClient implements AutoCloseable {
   }
 
   /**
-   * Delete snapshot for a given collection.
+   * Delete snapshot for a given collection. Waits until the snapshot is deleted. To delete it in
+   * the background, call {@code grpcClient().snapshots().delete(...)} with {@code wait} set to
+   * false.
    *
    * @param collectionName The name of the collection.
    * @param snapshotName The name of the snapshot.
@@ -3233,7 +3245,9 @@ public class QdrantClient implements AutoCloseable {
   }
 
   /**
-   * Create snapshot for a whole storage.
+   * Create snapshot for a whole storage. Waits until the snapshot is created. To create it in the
+   * background, call {@code grpcClient().snapshots().createFull(...)} with {@code wait} set to
+   * false.
    *
    * @param timeout The timeout for the call.
    * @return a new instance of {@link ListenableFuture}
@@ -3283,7 +3297,9 @@ public class QdrantClient implements AutoCloseable {
   }
 
   /**
-   * Delete snapshot for a whole storage.
+   * Delete snapshot for a whole storage. Waits until the snapshot is deleted. To delete it in the
+   * background, call {@code grpcClient().snapshots().deleteFull(...)} with {@code wait} set to
+   * false.
    *
    * @param snapshotName The name of the snapshot.
    * @param timeout The timeout for the call.
