@@ -5,6 +5,7 @@ import static io.qdrant.client.VectorInputFactory.vectorInput;
 
 import io.qdrant.client.grpc.Common.PointId;
 import io.qdrant.client.grpc.Points.ContextInput;
+import io.qdrant.client.grpc.Points.Dbsf;
 import io.qdrant.client.grpc.Points.DiscoverInput;
 import io.qdrant.client.grpc.Points.Document;
 import io.qdrant.client.grpc.Points.Formula;
@@ -66,6 +67,16 @@ public final class QueryFactory {
    */
   public static Query fusion(Fusion fusion) {
     return Query.newBuilder().setFusion(fusion).build();
+  }
+
+  /**
+   * Creates a {@link Query} for parameterized distribution-based score fusion (DBSF).
+   *
+   * @param dbsf An instance of {@link Dbsf}
+   * @return a new instance of {@link Query}
+   */
+  public static Query dbsf(Dbsf dbsf) {
+    return Query.newBuilder().setDbsf(dbsf).build();
   }
 
   /**

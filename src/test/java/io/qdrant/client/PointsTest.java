@@ -11,6 +11,7 @@ import static io.qdrant.client.ExpressionFactory.min;
 import static io.qdrant.client.ExpressionFactory.sum;
 import static io.qdrant.client.ExpressionFactory.variable;
 import static io.qdrant.client.PointIdFactory.id;
+import static io.qdrant.client.QueryFactory.dbsf;
 import static io.qdrant.client.QueryFactory.formula;
 import static io.qdrant.client.QueryFactory.fusion;
 import static io.qdrant.client.QueryFactory.nearest;
@@ -20,10 +21,13 @@ import static io.qdrant.client.QueryFactory.text;
 import static io.qdrant.client.TargetVectorFactory.targetVector;
 import static io.qdrant.client.ValueFactory.value;
 import static io.qdrant.client.VectorFactory.vector;
+import static io.qdrant.client.VectorInputFactory.vectorInput;
+import static io.qdrant.client.VectorsFactory.namedVectors;
 import static io.qdrant.client.VectorsFactory.vectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.grpc.Grpc;
@@ -36,6 +40,8 @@ import io.qdrant.client.grpc.Collections.Distance;
 import io.qdrant.client.grpc.Collections.FloatIndexParams;
 import io.qdrant.client.grpc.Collections.PayloadIndexParams;
 import io.qdrant.client.grpc.Collections.PayloadSchemaType;
+import io.qdrant.client.grpc.Collections.SparseVectorConfig;
+import io.qdrant.client.grpc.Collections.SparseVectorParams;
 import io.qdrant.client.grpc.Collections.TextIndexParams;
 import io.qdrant.client.grpc.Collections.TextScoringParams;
 import io.qdrant.client.grpc.Collections.TextScoringType;
@@ -44,8 +50,10 @@ import io.qdrant.client.grpc.Collections.VectorParams;
 import io.qdrant.client.grpc.Collections.VectorsConfig;
 import io.qdrant.client.grpc.Common.Filter;
 import io.qdrant.client.grpc.Points;
+import io.qdrant.client.grpc.Points.BatchErrorMode;
 import io.qdrant.client.grpc.Points.BatchResult;
 import io.qdrant.client.grpc.Points.Bm25Params;
+import io.qdrant.client.grpc.Points.Dbsf;
 import io.qdrant.client.grpc.Points.DiscoverPoints;
 import io.qdrant.client.grpc.Points.Expression;
 import io.qdrant.client.grpc.Points.Formula;
@@ -61,8 +69,12 @@ import io.qdrant.client.grpc.Points.PointsUpdateOperation;
 import io.qdrant.client.grpc.Points.PointsUpdateOperation.ClearPayload;
 import io.qdrant.client.grpc.Points.PointsUpdateOperation.UpdateVectors;
 import io.qdrant.client.grpc.Points.PrefetchQuery;
+import io.qdrant.client.grpc.Points.PrefetchResult;
+import io.qdrant.client.grpc.Points.QueryBatchErrorCode;
+import io.qdrant.client.grpc.Points.QueryBatchPoints;
 import io.qdrant.client.grpc.Points.QueryPointGroups;
 import io.qdrant.client.grpc.Points.QueryPoints;
+import io.qdrant.client.grpc.Points.RecommendInput;
 import io.qdrant.client.grpc.Points.RecommendPointGroups;
 import io.qdrant.client.grpc.Points.RecommendPoints;
 import io.qdrant.client.grpc.Points.RetrievedPoint;
@@ -70,6 +82,7 @@ import io.qdrant.client.grpc.Points.Sample;
 import io.qdrant.client.grpc.Points.ScoredPoint;
 import io.qdrant.client.grpc.Points.ScrollPoints;
 import io.qdrant.client.grpc.Points.ScrollResponse;
+import io.qdrant.client.grpc.Points.SearchParams;
 import io.qdrant.client.grpc.Points.SearchPointGroups;
 import io.qdrant.client.grpc.Points.SearchPoints;
 import io.qdrant.client.grpc.Points.SumExpression;
@@ -784,6 +797,169 @@ class PointsTest {
             .get();
 
     assertEquals(2, points.size());
+  }
+
+  @Test
+  public void queryWithPrefetchAndDbsf() throws ExecutionException, InterruptedException {
+    createAndSeedCollection(testName);
+
+    List<ScoredPoint> points =
+        client
+            .queryAsync(
+                QueryPoints.newBuilder()
+                    .addPrefetch(PrefetchQuery.newBuilder().setQuery(nearest(10.5f, 11.5f)).build())
+                    .addPrefetch(PrefetchQuery.newBuilder().setQuery(nearest(3.5f, 4.5f)).build())
+                    .setCollectionName(testName)
+                    .setQuery(dbsf(Dbsf.newBuilder().addWeights(1).addWeights(2).build()))
+                    .build())
+            .get();
+
+    assertEquals(2, points.size());
+  }
+
+  @Test
+  public void queryWithPrefetchScores() throws ExecutionException, InterruptedException {
+    createAndSeedCollection(testName);
+
+    List<ScoredPoint> direct =
+        client
+            .queryAsync(
+                QueryPoints.newBuilder()
+                    .setCollectionName(testName)
+                    .setQuery(nearest(10.5f, 11.5f))
+                    .build())
+            .get();
+
+    List<ScoredPoint> points =
+        client
+            .queryAsync(
+                QueryPoints.newBuilder()
+                    .addPrefetch(PrefetchQuery.newBuilder().setQuery(nearest(10.5f, 11.5f)).build())
+                    .setCollectionName(testName)
+                    .setQuery(fusion(Fusion.RRF))
+                    .setWithPrefetchScores(WithPrefetchScoresSelectorFactory.enable(true))
+                    .build())
+            .get();
+
+    assertEquals(direct.size(), points.size());
+    for (ScoredPoint point : points) {
+      ScoredPoint expected =
+          direct.stream().filter(p -> p.getId().equals(point.getId())).findFirst().get();
+      assertEquals(1, point.getPrefetchCount());
+      assertEquals(PrefetchResult.KindCase.SCORE, point.getPrefetch(0).getKindCase());
+      // The prefetch score is the score before fusion, i.e. the plain query score.
+      assertEquals(expected.getScore(), point.getPrefetch(0).getScore(), 1e-6);
+    }
+
+    List<ScoredPoint> disabled =
+        client
+            .queryAsync(
+                QueryPoints.newBuilder()
+                    .addPrefetch(PrefetchQuery.newBuilder().setQuery(nearest(10.5f, 11.5f)).build())
+                    .setCollectionName(testName)
+                    .setQuery(fusion(Fusion.RRF))
+                    .setWithPrefetchScores(WithPrefetchScoresSelectorFactory.enable(false))
+                    .build())
+            .get();
+    assertEquals(direct.size(), disabled.size());
+    for (ScoredPoint point : disabled) {
+      assertEquals(0, point.getPrefetchCount());
+    }
+  }
+
+  @Test
+  public void queryBatchOnErrorFailQuery() throws ExecutionException, InterruptedException {
+    createAndSeedCollection(testName);
+
+    QueryBatchPoints.Builder request =
+        QueryBatchPoints.newBuilder()
+            .setCollectionName(testName)
+            .addQueryPoints(
+                QueryPoints.newBuilder()
+                    .setCollectionName(testName)
+                    .setQuery(nearest(10.5f, 11.5f))
+                    .build())
+            .addQueryPoints(
+                QueryPoints.newBuilder()
+                    .setCollectionName(testName)
+                    .setQuery(
+                        QueryFactory.recommend(
+                            RecommendInput.newBuilder().addPositive(vectorInput(424242)).build()))
+                    .build());
+
+    // Default (FailBatch): one bad query fails the whole batch.
+    assertThrows(ExecutionException.class, () -> client.queryBatchAsync(request.build()).get());
+
+    List<BatchResult> results =
+        client.queryBatchAsync(request.setOnError(BatchErrorMode.FailQuery).build()).get();
+
+    assertEquals(2, results.size());
+    assertFalse(results.get(0).hasError());
+    assertEquals(2, results.get(0).getResultCount());
+    assertTrue(results.get(1).hasError());
+    assertEquals(QueryBatchErrorCode.PointNotFound, results.get(1).getError().getCode());
+    assertEquals(id(424242), results.get(1).getError().getPointId());
+
+    // Same through the convenience overload.
+    results =
+        client
+            .queryBatchAsync(
+                testName, request.getQueryPointsList(), null, BatchErrorMode.FailQuery, null)
+            .get();
+    assertEquals(2, results.size());
+    assertFalse(results.get(0).hasError());
+    assertTrue(results.get(1).hasError());
+  }
+
+  @Test
+  public void queryWithMaxSparseDims() throws ExecutionException, InterruptedException {
+    client
+        .createCollectionAsync(
+            CreateCollection.newBuilder()
+                .setCollectionName(testName)
+                .setSparseVectorsConfig(
+                    SparseVectorConfig.newBuilder()
+                        .putMap("sparse", SparseVectorParams.getDefaultInstance())
+                        .build())
+                .build())
+        .get();
+    client
+        .upsertAsync(
+            testName,
+            ImmutableList.of(
+                PointStruct.newBuilder()
+                    .setId(id(1))
+                    .setVectors(
+                        namedVectors(
+                            ImmutableMap.of(
+                                "sparse",
+                                vector(
+                                    ImmutableList.of(0.1f, 0.9f, 0.5f),
+                                    ImmutableList.of(1, 2, 3)))))
+                    .build(),
+                PointStruct.newBuilder()
+                    .setId(id(2))
+                    .setVectors(
+                        namedVectors(
+                            ImmutableMap.of(
+                                "sparse",
+                                vector(ImmutableList.of(0.7f, 0.2f), ImmutableList.of(1, 4)))))
+                    .build()))
+        .get();
+
+    List<ScoredPoint> points =
+        client
+            .queryAsync(
+                QueryPoints.newBuilder()
+                    .setCollectionName(testName)
+                    .setUsing("sparse")
+                    .setQuery(
+                        nearest(ImmutableList.of(0.3f, 0.8f, 0.1f), ImmutableList.of(1, 2, 4)))
+                    .setParams(SearchParams.newBuilder().setMaxSparseDims(2).build())
+                    .build())
+            .get();
+
+    assertFalse(points.isEmpty());
   }
 
   @Test

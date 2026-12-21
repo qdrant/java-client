@@ -50,6 +50,7 @@ import io.qdrant.client.grpc.Common.Filter;
 import io.qdrant.client.grpc.Common.PointId;
 import io.qdrant.client.grpc.JsonWithInt.Value;
 import io.qdrant.client.grpc.Points;
+import io.qdrant.client.grpc.Points.BatchErrorMode;
 import io.qdrant.client.grpc.Points.BatchResult;
 import io.qdrant.client.grpc.Points.ClearPayloadPoints;
 import io.qdrant.client.grpc.Points.CountPoints;
@@ -2959,11 +2960,38 @@ public class QdrantClient implements AutoCloseable {
       List<QueryPoints> queries,
       @Nullable ReadConsistency readConsistency,
       @Nullable Duration timeout) {
+    return queryBatchAsync(collectionName, queries, readConsistency, null, timeout);
+  }
+
+  /**
+   * Universally query points in batch. Covers all capabilities of search, recommend, discover,
+   * filters. Also enables hybrid and multi-stage queries.
+   *
+   * @param collectionName The name of the collection
+   * @param queries The queries to be performed in the batch.
+   * @param readConsistency Options for specifying read consistency guarantees.
+   * @param onError How to handle a query that fails. With {@link BatchErrorMode#FailQuery}, the
+   *     error of a failing query is returned in its {@link BatchResult} (check {@link
+   *     BatchResult#hasError()}) and the other queries still run. Defaults to {@link
+   *     BatchErrorMode#FailBatch}, which fails the whole batch.
+   * @param timeout The timeout for the call.
+   * @return a new instance of {@link ListenableFuture}
+   */
+  public ListenableFuture<List<BatchResult>> queryBatchAsync(
+      String collectionName,
+      List<QueryPoints> queries,
+      @Nullable ReadConsistency readConsistency,
+      @Nullable BatchErrorMode onError,
+      @Nullable Duration timeout) {
     QueryBatchPoints.Builder requestBuilder =
         QueryBatchPoints.newBuilder().setCollectionName(collectionName).addAllQueryPoints(queries);
 
     if (readConsistency != null) {
       requestBuilder.setReadConsistency(readConsistency);
+    }
+
+    if (onError != null) {
+      requestBuilder.setOnError(onError);
     }
 
     return queryBatchAsync(requestBuilder.build(), timeout);
@@ -2973,7 +3001,11 @@ public class QdrantClient implements AutoCloseable {
    * Universally query points in batch. Covers all capabilities of search, recommend, discover,
    * filters. Also enables hybrid and multi-stage queries.
    *
-   * @param request The batch query request.
+   * @param request The batch query request. With {@link QueryBatchPoints#getOnError()} set to
+   *     {@link BatchErrorMode#FailQuery}, a query that fails on its own, such as one that
+   *     references a missing point, gets its error in its {@link BatchResult} and the other queries
+   *     still run. Check {@link BatchResult#hasError()} on each result. Timeouts, unavailable
+   *     shards and strict mode errors still fail the future.
    * @return a new instance of {@link ListenableFuture}
    */
   public ListenableFuture<List<BatchResult>> queryBatchAsync(QueryBatchPoints request) {
@@ -2984,7 +3016,11 @@ public class QdrantClient implements AutoCloseable {
    * Universally query points in batch. Covers all capabilities of search, recommend, discover,
    * filters. Also enables hybrid and multi-stage queries.
    *
-   * @param request The batch query request.
+   * @param request The batch query request. With {@link QueryBatchPoints#getOnError()} set to
+   *     {@link BatchErrorMode#FailQuery}, a query that fails on its own, such as one that
+   *     references a missing point, gets its error in its {@link BatchResult} and the other queries
+   *     still run. Check {@link BatchResult#hasError()} on each result. Timeouts, unavailable
+   *     shards and strict mode errors still fail the future.
    * @param timeout The timeout for the call.
    * @return a new instance of {@link ListenableFuture}
    */
@@ -3140,7 +3176,9 @@ public class QdrantClient implements AutoCloseable {
   }
 
   /**
-   * Create snapshot for a given collection.
+   * Create snapshot for a given collection. Waits until the snapshot is created. To create it in
+   * the background, use {@link #createSnapshotAsync(CreateSnapshotRequest, Duration)} with {@code
+   * wait} set to false.
    *
    * @param collectionName The name of the collection.
    * @param timeout The timeout for the call.
@@ -3148,11 +3186,39 @@ public class QdrantClient implements AutoCloseable {
    */
   public ListenableFuture<SnapshotDescription> createSnapshotAsync(
       String collectionName, @Nullable Duration timeout) {
+    return createSnapshotAsync(
+        CreateSnapshotRequest.newBuilder().setCollectionName(collectionName).build(), timeout);
+  }
+
+  /**
+   * Create snapshot for a given collection.
+   *
+   * @param request The create snapshot request. Set {@link CreateSnapshotRequest#getWait()} to
+   *     false to return as soon as the snapshot creation is scheduled. If the field is not set, the
+   *     call waits until the snapshot is created.
+   * @return a new instance of {@link ListenableFuture}. When {@code wait} is false, the snapshot is
+   *     not created yet and the returned {@link SnapshotDescription} is the default instance.
+   */
+  public ListenableFuture<SnapshotDescription> createSnapshotAsync(CreateSnapshotRequest request) {
+    return createSnapshotAsync(request, null);
+  }
+
+  /**
+   * Create snapshot for a given collection.
+   *
+   * @param request The create snapshot request. Set {@link CreateSnapshotRequest#getWait()} to
+   *     false to return as soon as the snapshot creation is scheduled. If the field is not set, the
+   *     call waits until the snapshot is created.
+   * @param timeout The timeout for the call.
+   * @return a new instance of {@link ListenableFuture}. When {@code wait} is false, the snapshot is
+   *     not created yet and the returned {@link SnapshotDescription} is the default instance.
+   */
+  public ListenableFuture<SnapshotDescription> createSnapshotAsync(
+      CreateSnapshotRequest request, @Nullable Duration timeout) {
+    String collectionName = request.getCollectionName();
     Preconditions.checkArgument(!collectionName.isEmpty(), "Collection name must not be empty");
     logger.debug("Create snapshot of '{}'", collectionName);
-    ListenableFuture<CreateSnapshotResponse> future =
-        getSnapshots(timeout)
-            .create(CreateSnapshotRequest.newBuilder().setCollectionName(collectionName).build());
+    ListenableFuture<CreateSnapshotResponse> future = getSnapshots(timeout).create(request);
     addLogFailureCallback(future, "Create snapshot");
     return Futures.transform(
         future, CreateSnapshotResponse::getSnapshotDescription, MoreExecutors.directExecutor());
@@ -3200,7 +3266,9 @@ public class QdrantClient implements AutoCloseable {
   }
 
   /**
-   * Delete snapshot for a given collection.
+   * Delete snapshot for a given collection. Waits until the snapshot is deleted. To delete it in
+   * the background, use {@link #deleteSnapshotAsync(DeleteSnapshotRequest, Duration)} with {@code
+   * wait} set to false.
    *
    * @param collectionName The name of the collection.
    * @param snapshotName The name of the snapshot.
@@ -3209,16 +3277,44 @@ public class QdrantClient implements AutoCloseable {
    */
   public ListenableFuture<DeleteSnapshotResponse> deleteSnapshotAsync(
       String collectionName, String snapshotName, @Nullable Duration timeout) {
+    return deleteSnapshotAsync(
+        DeleteSnapshotRequest.newBuilder()
+            .setCollectionName(collectionName)
+            .setSnapshotName(snapshotName)
+            .build(),
+        timeout);
+  }
+
+  /**
+   * Delete snapshot for a given collection.
+   *
+   * @param request The delete snapshot request. Set {@link DeleteSnapshotRequest#getWait()} to
+   *     false to return as soon as the deletion is scheduled. If the field is not set, the call
+   *     waits until the snapshot is deleted.
+   * @return a new instance of {@link ListenableFuture}
+   */
+  public ListenableFuture<DeleteSnapshotResponse> deleteSnapshotAsync(
+      DeleteSnapshotRequest request) {
+    return deleteSnapshotAsync(request, null);
+  }
+
+  /**
+   * Delete snapshot for a given collection.
+   *
+   * @param request The delete snapshot request. Set {@link DeleteSnapshotRequest#getWait()} to
+   *     false to return as soon as the deletion is scheduled. If the field is not set, the call
+   *     waits until the snapshot is deleted.
+   * @param timeout The timeout for the call.
+   * @return a new instance of {@link ListenableFuture}
+   */
+  public ListenableFuture<DeleteSnapshotResponse> deleteSnapshotAsync(
+      DeleteSnapshotRequest request, @Nullable Duration timeout) {
+    String collectionName = request.getCollectionName();
+    String snapshotName = request.getSnapshotName();
     Preconditions.checkArgument(!collectionName.isEmpty(), "Collection name must not be empty");
     Preconditions.checkArgument(!snapshotName.isEmpty(), "Snapshot name must not be empty");
     logger.debug("Delete snapshot '{}' of '{}'", snapshotName, collectionName);
-    ListenableFuture<DeleteSnapshotResponse> future =
-        getSnapshots(timeout)
-            .delete(
-                DeleteSnapshotRequest.newBuilder()
-                    .setCollectionName(collectionName)
-                    .setSnapshotName(snapshotName)
-                    .build());
+    ListenableFuture<DeleteSnapshotResponse> future = getSnapshots(timeout).delete(request);
     addLogFailureCallback(future, "Delete snapshot");
     return future;
   }
@@ -3229,19 +3325,49 @@ public class QdrantClient implements AutoCloseable {
    * @return a new instance of {@link ListenableFuture}
    */
   public ListenableFuture<SnapshotDescription> createFullSnapshotAsync() {
-    return createFullSnapshotAsync(null);
+    return createFullSnapshotAsync(CreateFullSnapshotRequest.getDefaultInstance(), null);
   }
 
   /**
-   * Create snapshot for a whole storage.
+   * Create snapshot for a whole storage. Waits until the snapshot is created. To create it in the
+   * background, use {@link #createFullSnapshotAsync(CreateFullSnapshotRequest)} with {@code wait}
+   * set to false.
    *
    * @param timeout The timeout for the call.
    * @return a new instance of {@link ListenableFuture}
    */
   public ListenableFuture<SnapshotDescription> createFullSnapshotAsync(@Nullable Duration timeout) {
+    return createFullSnapshotAsync(CreateFullSnapshotRequest.getDefaultInstance(), timeout);
+  }
+
+  /**
+   * Create snapshot for a whole storage.
+   *
+   * @param request The create full snapshot request. Set {@link
+   *     CreateFullSnapshotRequest#getWait()} to false to return as soon as the snapshot creation is
+   *     scheduled. If the field is not set, the call waits until the snapshot is created.
+   * @return a new instance of {@link ListenableFuture}. When {@code wait} is false, the snapshot is
+   *     not created yet and the returned {@link SnapshotDescription} is the default instance.
+   */
+  public ListenableFuture<SnapshotDescription> createFullSnapshotAsync(
+      CreateFullSnapshotRequest request) {
+    return createFullSnapshotAsync(request, null);
+  }
+
+  /**
+   * Create snapshot for a whole storage.
+   *
+   * @param request The create full snapshot request. Set {@link
+   *     CreateFullSnapshotRequest#getWait()} to false to return as soon as the snapshot creation is
+   *     scheduled. If the field is not set, the call waits until the snapshot is created.
+   * @param timeout The timeout for the call.
+   * @return a new instance of {@link ListenableFuture}. When {@code wait} is false, the snapshot is
+   *     not created yet and the returned {@link SnapshotDescription} is the default instance.
+   */
+  public ListenableFuture<SnapshotDescription> createFullSnapshotAsync(
+      CreateFullSnapshotRequest request, @Nullable Duration timeout) {
     logger.debug("Create full snapshot for a whole storage");
-    ListenableFuture<CreateSnapshotResponse> future =
-        getSnapshots(timeout).createFull(CreateFullSnapshotRequest.getDefaultInstance());
+    ListenableFuture<CreateSnapshotResponse> future = getSnapshots(timeout).createFull(request);
     addLogFailureCallback(future, "Create full snapshot");
     return Futures.transform(
         future, CreateSnapshotResponse::getSnapshotDescription, MoreExecutors.directExecutor());
@@ -3283,7 +3409,9 @@ public class QdrantClient implements AutoCloseable {
   }
 
   /**
-   * Delete snapshot for a whole storage.
+   * Delete snapshot for a whole storage. Waits until the snapshot is deleted. To delete it in the
+   * background, use {@link #deleteFullSnapshotAsync(DeleteFullSnapshotRequest, Duration)} with
+   * {@code wait} set to false.
    *
    * @param snapshotName The name of the snapshot.
    * @param timeout The timeout for the call.
@@ -3291,12 +3419,38 @@ public class QdrantClient implements AutoCloseable {
    */
   public ListenableFuture<DeleteSnapshotResponse> deleteFullSnapshotAsync(
       String snapshotName, @Nullable Duration timeout) {
+    return deleteFullSnapshotAsync(
+        DeleteFullSnapshotRequest.newBuilder().setSnapshotName(snapshotName).build(), timeout);
+  }
+
+  /**
+   * Delete snapshot for a whole storage.
+   *
+   * @param request The delete full snapshot request. Set {@link
+   *     DeleteFullSnapshotRequest#getWait()} to false to return as soon as the deletion is
+   *     scheduled. If the field is not set, the call waits until the snapshot is deleted.
+   * @return a new instance of {@link ListenableFuture}
+   */
+  public ListenableFuture<DeleteSnapshotResponse> deleteFullSnapshotAsync(
+      DeleteFullSnapshotRequest request) {
+    return deleteFullSnapshotAsync(request, null);
+  }
+
+  /**
+   * Delete snapshot for a whole storage.
+   *
+   * @param request The delete full snapshot request. Set {@link
+   *     DeleteFullSnapshotRequest#getWait()} to false to return as soon as the deletion is
+   *     scheduled. If the field is not set, the call waits until the snapshot is deleted.
+   * @param timeout The timeout for the call.
+   * @return a new instance of {@link ListenableFuture}
+   */
+  public ListenableFuture<DeleteSnapshotResponse> deleteFullSnapshotAsync(
+      DeleteFullSnapshotRequest request, @Nullable Duration timeout) {
+    String snapshotName = request.getSnapshotName();
     Preconditions.checkArgument(!snapshotName.isEmpty(), "Snapshot name must not be empty");
     logger.debug("Delete full snapshot '{}'", snapshotName);
-    ListenableFuture<DeleteSnapshotResponse> future =
-        getSnapshots(timeout)
-            .deleteFull(
-                DeleteFullSnapshotRequest.newBuilder().setSnapshotName(snapshotName).build());
+    ListenableFuture<DeleteSnapshotResponse> future = getSnapshots(timeout).deleteFull(request);
     addLogFailureCallback(future, "Delete full snapshot");
     return future;
   }

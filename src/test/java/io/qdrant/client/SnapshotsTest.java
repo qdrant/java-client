@@ -1,6 +1,7 @@
 package io.qdrant.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.grpc.Grpc;
@@ -9,6 +10,10 @@ import io.grpc.ManagedChannel;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.qdrant.client.grpc.Collections;
+import io.qdrant.client.grpc.SnapshotsService.CreateFullSnapshotRequest;
+import io.qdrant.client.grpc.SnapshotsService.CreateSnapshotRequest;
+import io.qdrant.client.grpc.SnapshotsService.DeleteFullSnapshotRequest;
+import io.qdrant.client.grpc.SnapshotsService.DeleteSnapshotRequest;
 import io.qdrant.client.grpc.SnapshotsService.SnapshotDescription;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -138,6 +143,85 @@ class SnapshotsTest {
 
     List<SnapshotDescription> snapshotDescriptions = client.listFullSnapshotAsync().get();
     assertEquals(2, snapshotDescriptions.size());
+  }
+
+  @Test
+  public void createAndDeleteSnapshot_without_wait() throws Exception {
+    createCollection(testName);
+
+    SnapshotDescription waited =
+        client
+            .createSnapshotAsync(
+                CreateSnapshotRequest.newBuilder()
+                    .setCollectionName(testName)
+                    .setWait(true)
+                    .build())
+            .get();
+    assertFalse(waited.getName().isEmpty());
+
+    // Snapshot names have second precision, so make sure the next one gets a different name.
+    Thread.sleep(1100);
+    SnapshotDescription scheduled =
+        client
+            .createSnapshotAsync(
+                CreateSnapshotRequest.newBuilder()
+                    .setCollectionName(testName)
+                    .setWait(false)
+                    .build())
+            .get();
+    // Without waiting, the snapshot is not created yet, so there is no description.
+    assertEquals(SnapshotDescription.getDefaultInstance(), scheduled);
+    List<SnapshotDescription> snapshots =
+        waitForSnapshots(() -> client.listSnapshotAsync(testName).get(), 2);
+
+    for (SnapshotDescription snapshot : snapshots) {
+      client
+          .deleteSnapshotAsync(
+              DeleteSnapshotRequest.newBuilder()
+                  .setCollectionName(testName)
+                  .setSnapshotName(snapshot.getName())
+                  .setWait(false)
+                  .build())
+          .get();
+    }
+    waitForSnapshots(() -> client.listSnapshotAsync(testName).get(), 0);
+  }
+
+  @Test
+  public void createAndDeleteFullSnapshot_without_wait() throws Exception {
+    createCollection(testName);
+
+    SnapshotDescription scheduled =
+        client
+            .createFullSnapshotAsync(CreateFullSnapshotRequest.newBuilder().setWait(false).build())
+            .get();
+    assertEquals(SnapshotDescription.getDefaultInstance(), scheduled);
+    List<SnapshotDescription> snapshots =
+        waitForSnapshots(() -> client.listFullSnapshotAsync().get(), 1);
+
+    client
+        .deleteFullSnapshotAsync(
+            DeleteFullSnapshotRequest.newBuilder()
+                .setSnapshotName(snapshots.get(0).getName())
+                .setWait(false)
+                .build())
+        .get();
+    waitForSnapshots(() -> client.listFullSnapshotAsync().get(), 0);
+  }
+
+  private interface SnapshotLister {
+    List<SnapshotDescription> list() throws Exception;
+  }
+
+  private static List<SnapshotDescription> waitForSnapshots(SnapshotLister lister, int expected)
+      throws Exception {
+    List<SnapshotDescription> snapshots = lister.list();
+    for (int i = 0; i < 100 && snapshots.size() != expected; i++) {
+      Thread.sleep(100);
+      snapshots = lister.list();
+    }
+    assertEquals(expected, snapshots.size());
+    return snapshots;
   }
 
   private void createCollection(String collectionName)

@@ -16,8 +16,13 @@ import io.qdrant.client.grpc.Collections.CollectionInfo;
 import io.qdrant.client.grpc.Collections.CollectionStatus;
 import io.qdrant.client.grpc.Collections.CreateCollection;
 import io.qdrant.client.grpc.Collections.Distance;
+import io.qdrant.client.grpc.Collections.HnswConfigDiff;
 import io.qdrant.client.grpc.Collections.IdTrackerParams;
+import io.qdrant.client.grpc.Collections.IndexingAlgorithm;
+import io.qdrant.client.grpc.Collections.IndexingEffort;
 import io.qdrant.client.grpc.Collections.Memory;
+import io.qdrant.client.grpc.Collections.RescoringStrategy;
+import io.qdrant.client.grpc.Collections.StrictModeConfig;
 import io.qdrant.client.grpc.Collections.VectorParams;
 import io.qdrant.client.grpc.Collections.VectorsConfig;
 import io.qdrant.client.grpc.Points.CreateVectorNameRequest;
@@ -140,6 +145,79 @@ class CollectionsTest {
                         .build())
                 .build())
         .get();
+  }
+
+  @Test
+  public void createCollection_with_indexing_and_rescoring()
+      throws ExecutionException, InterruptedException {
+    client
+        .createCollectionAsync(
+            CreateCollection.newBuilder()
+                .setCollectionName(testName)
+                .setVectorsConfig(
+                    VectorsConfig.newBuilder()
+                        .setParams(
+                            VectorParams.newBuilder()
+                                .setDistance(Distance.Cosine)
+                                .setSize(4)
+                                .build())
+                        .build())
+                .setHnswConfig(
+                    HnswConfigDiff.newBuilder()
+                        .setIndexingAlgorithm(IndexingAlgorithm.IndexingAlgorithmHnsw)
+                        .setIndexingEffort(IndexingEffort.IndexingEffortHigh)
+                        .build())
+                .setRescoringStrategy(RescoringStrategy.RescoringBySegment)
+                .build())
+        .get();
+
+    CollectionInfo collectionInfo = client.getCollectionInfoAsync(testName).get();
+    HnswConfigDiff hnsw = collectionInfo.getConfig().getHnswConfig();
+    assertEquals(IndexingAlgorithm.IndexingAlgorithmHnsw, hnsw.getIndexingAlgorithm());
+    assertEquals(IndexingEffort.IndexingEffortHigh, hnsw.getIndexingEffort());
+    assertEquals(
+        RescoringStrategy.RescoringBySegment, collectionInfo.getConfig().getRescoringStrategy());
+
+    client
+        .updateCollectionAsync(
+            Collections.UpdateCollection.newBuilder()
+                .setCollectionName(testName)
+                .setRescoringStrategy(RescoringStrategy.RescoringByShard)
+                .build())
+        .get();
+
+    collectionInfo = client.getCollectionInfoAsync(testName).get();
+    assertEquals(
+        RescoringStrategy.RescoringByShard, collectionInfo.getConfig().getRescoringStrategy());
+  }
+
+  @Test
+  public void createCollection_with_require_tenant_filter()
+      throws ExecutionException, InterruptedException {
+    client
+        .createCollectionAsync(
+            CreateCollection.newBuilder()
+                .setCollectionName(testName)
+                .setVectorsConfig(
+                    VectorsConfig.newBuilder()
+                        .setParams(
+                            VectorParams.newBuilder()
+                                .setDistance(Distance.Cosine)
+                                .setSize(4)
+                                .build())
+                        .build())
+                .setStrictModeConfig(
+                    StrictModeConfig.newBuilder()
+                        .setEnabled(true)
+                        .setRequireTenantFilter(true)
+                        .build())
+                .build())
+        .get();
+
+    CollectionInfo collectionInfo = client.getCollectionInfoAsync(testName).get();
+    StrictModeConfig strictMode = collectionInfo.getConfig().getStrictModeConfig();
+    assertTrue(strictMode.hasRequireTenantFilter());
+    assertTrue(strictMode.getRequireTenantFilter());
   }
 
   @Test

@@ -117,6 +117,11 @@ tasks.register('downloadProtos') {
 	doLast {
 		def outputDirectory = outputs.files.singleFile.toPath().toString()
 		def protoFileRegex = Pattern.compile(".*?lib/api/src/grpc/proto/.*?.proto")
+		// Qdrant's own services (cluster internals, raft, indexing service, ...) are not part of the
+		// client API: skip their protos and drop their imports from qdrant.proto. Same list as the .NET client.
+		def privateProtoFileRegex = Pattern.compile("(?:.*?internal.*?|raft_service|health_check|shard_snapshots_service|indexing_service|indexing_task_service|storage_read_service)\\.proto")
+		// clear protos left by a previous download, which may include private ones
+		outputs.files.singleFile.listFiles({ f -> f.name.endsWith(".proto") } as FileFilter)?.each { it.delete() }
 		try (def httpClient = HttpClients.createDefault()) {
 			def url = "https://api.github.com/repos/qdrant/qdrant/tarball/${qdrantProtosVersion}"
 			logger.debug("downloading protos from {}", url)
@@ -125,13 +130,19 @@ tasks.register('downloadProtos') {
 				try (TarArchiveInputStream tarInput = new TarArchiveInputStream(new GzipCompressorInputStream(tarballStream))) {
 					TarArchiveEntry entry
 					while ((entry = tarInput.getNextTarEntry()) != null) {
-						if (!entry.isDirectory() && protoFileRegex.matcher(entry.getName()).matches()) {
+						def entryFileName = Paths.get(entry.getName()).getFileName().toString()
+						if (!entry.isDirectory() && protoFileRegex.matcher(entry.getName()).matches()
+								&& !privateProtoFileRegex.matcher(entryFileName).matches()) {
 							def lines = new ArrayList<String>()
 							def lineNum = -1
 							def seenJavaPackage = false
 							def br = new BufferedReader(new InputStreamReader(tarInput))
 							String line
 							while ((line = br.readLine()) != null) {
+								def importMatcher = Pattern.compile("^import \"(.+)\";\\s*\$").matcher(line)
+								if (importMatcher.matches() && privateProtoFileRegex.matcher(importMatcher.group(1)).matches()) {
+									continue
+								}
 								lines.add(line)
 								if (line == "package qdrant;") {
 									lineNum = lines.size()
