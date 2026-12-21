@@ -3325,19 +3325,33 @@ public class QdrantClient implements AutoCloseable {
    * @return a new instance of {@link ListenableFuture}
    */
   public ListenableFuture<SnapshotDescription> createFullSnapshotAsync() {
-    return createFullSnapshotAsync(null);
+    return createFullSnapshotAsync(CreateFullSnapshotRequest.getDefaultInstance(), null);
   }
 
   /**
    * Create snapshot for a whole storage. Waits until the snapshot is created. To create it in the
-   * background, use {@link #createFullSnapshotAsync(CreateFullSnapshotRequest, Duration)} with
-   * {@code wait} set to false.
+   * background, use {@link #createFullSnapshotAsync(CreateFullSnapshotRequest)} with {@code wait}
+   * set to false.
    *
    * @param timeout The timeout for the call.
    * @return a new instance of {@link ListenableFuture}
    */
   public ListenableFuture<SnapshotDescription> createFullSnapshotAsync(@Nullable Duration timeout) {
     return createFullSnapshotAsync(CreateFullSnapshotRequest.getDefaultInstance(), timeout);
+  }
+
+  /**
+   * Create snapshot for a whole storage.
+   *
+   * @param request The create full snapshot request. Set {@link
+   *     CreateFullSnapshotRequest#getWait()} to false to return as soon as the snapshot creation is
+   *     scheduled. If the field is not set, the call waits until the snapshot is created.
+   * @return a new instance of {@link ListenableFuture}. When {@code wait} is false, the snapshot is
+   *     not created yet and the returned {@link SnapshotDescription} is the default instance.
+   */
+  public ListenableFuture<SnapshotDescription> createFullSnapshotAsync(
+      CreateFullSnapshotRequest request) {
+    return createFullSnapshotAsync(request, null);
   }
 
   /**

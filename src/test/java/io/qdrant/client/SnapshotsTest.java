@@ -193,8 +193,7 @@ class SnapshotsTest {
 
     SnapshotDescription scheduled =
         client
-            .createFullSnapshotAsync(
-                CreateFullSnapshotRequest.newBuilder().setWait(false).build(), null)
+            .createFullSnapshotAsync(CreateFullSnapshotRequest.newBuilder().setWait(false).build())
             .get();
     assertEquals(SnapshotDescription.getDefaultInstance(), scheduled);
     List<SnapshotDescription> snapshots =
