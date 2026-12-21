@@ -22,6 +22,7 @@ import io.qdrant.client.grpc.Collections.IndexingAlgorithm;
 import io.qdrant.client.grpc.Collections.IndexingEffort;
 import io.qdrant.client.grpc.Collections.Memory;
 import io.qdrant.client.grpc.Collections.RescoringStrategy;
+import io.qdrant.client.grpc.Collections.StrictModeConfig;
 import io.qdrant.client.grpc.Collections.VectorParams;
 import io.qdrant.client.grpc.Collections.VectorsConfig;
 import io.qdrant.client.grpc.Points.CreateVectorNameRequest;
@@ -188,6 +189,35 @@ class CollectionsTest {
     collectionInfo = client.getCollectionInfoAsync(testName).get();
     assertEquals(
         RescoringStrategy.RescoringByShard, collectionInfo.getConfig().getRescoringStrategy());
+  }
+
+  @Test
+  public void createCollection_with_require_tenant_filter()
+      throws ExecutionException, InterruptedException {
+    client
+        .createCollectionAsync(
+            CreateCollection.newBuilder()
+                .setCollectionName(testName)
+                .setVectorsConfig(
+                    VectorsConfig.newBuilder()
+                        .setParams(
+                            VectorParams.newBuilder()
+                                .setDistance(Distance.Cosine)
+                                .setSize(4)
+                                .build())
+                        .build())
+                .setStrictModeConfig(
+                    StrictModeConfig.newBuilder()
+                        .setEnabled(true)
+                        .setRequireTenantFilter(true)
+                        .build())
+                .build())
+        .get();
+
+    CollectionInfo collectionInfo = client.getCollectionInfoAsync(testName).get();
+    StrictModeConfig strictMode = collectionInfo.getConfig().getStrictModeConfig();
+    assertTrue(strictMode.hasRequireTenantFilter());
+    assertTrue(strictMode.getRequireTenantFilter());
   }
 
   @Test

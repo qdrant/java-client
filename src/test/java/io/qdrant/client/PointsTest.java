@@ -22,6 +22,7 @@ import static io.qdrant.client.TargetVectorFactory.targetVector;
 import static io.qdrant.client.ValueFactory.value;
 import static io.qdrant.client.VectorFactory.vector;
 import static io.qdrant.client.VectorInputFactory.vectorInput;
+import static io.qdrant.client.VectorsFactory.namedVectors;
 import static io.qdrant.client.VectorsFactory.vectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -39,6 +40,8 @@ import io.qdrant.client.grpc.Collections.Distance;
 import io.qdrant.client.grpc.Collections.FloatIndexParams;
 import io.qdrant.client.grpc.Collections.PayloadIndexParams;
 import io.qdrant.client.grpc.Collections.PayloadSchemaType;
+import io.qdrant.client.grpc.Collections.SparseVectorConfig;
+import io.qdrant.client.grpc.Collections.SparseVectorParams;
 import io.qdrant.client.grpc.Collections.TextIndexParams;
 import io.qdrant.client.grpc.Collections.TextScoringParams;
 import io.qdrant.client.grpc.Collections.TextScoringType;
@@ -79,6 +82,7 @@ import io.qdrant.client.grpc.Points.Sample;
 import io.qdrant.client.grpc.Points.ScoredPoint;
 import io.qdrant.client.grpc.Points.ScrollPoints;
 import io.qdrant.client.grpc.Points.ScrollResponse;
+import io.qdrant.client.grpc.Points.SearchParams;
 import io.qdrant.client.grpc.Points.SearchPointGroups;
 import io.qdrant.client.grpc.Points.SearchPoints;
 import io.qdrant.client.grpc.Points.SumExpression;
@@ -895,6 +899,67 @@ class PointsTest {
     assertTrue(results.get(1).hasError());
     assertEquals(QueryBatchErrorCode.PointNotFound, results.get(1).getError().getCode());
     assertEquals(id(424242), results.get(1).getError().getPointId());
+
+    // Same through the convenience overload.
+    results =
+        client
+            .queryBatchAsync(
+                testName, request.getQueryPointsList(), null, BatchErrorMode.FailQuery, null)
+            .get();
+    assertEquals(2, results.size());
+    assertFalse(results.get(0).hasError());
+    assertTrue(results.get(1).hasError());
+  }
+
+  @Test
+  public void queryWithMaxSparseDims() throws ExecutionException, InterruptedException {
+    client
+        .createCollectionAsync(
+            CreateCollection.newBuilder()
+                .setCollectionName(testName)
+                .setSparseVectorsConfig(
+                    SparseVectorConfig.newBuilder()
+                        .putMap("sparse", SparseVectorParams.getDefaultInstance())
+                        .build())
+                .build())
+        .get();
+    client
+        .upsertAsync(
+            testName,
+            ImmutableList.of(
+                PointStruct.newBuilder()
+                    .setId(id(1))
+                    .setVectors(
+                        namedVectors(
+                            ImmutableMap.of(
+                                "sparse",
+                                vector(
+                                    ImmutableList.of(0.1f, 0.9f, 0.5f),
+                                    ImmutableList.of(1, 2, 3)))))
+                    .build(),
+                PointStruct.newBuilder()
+                    .setId(id(2))
+                    .setVectors(
+                        namedVectors(
+                            ImmutableMap.of(
+                                "sparse",
+                                vector(ImmutableList.of(0.7f, 0.2f), ImmutableList.of(1, 4)))))
+                    .build()))
+        .get();
+
+    List<ScoredPoint> points =
+        client
+            .queryAsync(
+                QueryPoints.newBuilder()
+                    .setCollectionName(testName)
+                    .setUsing("sparse")
+                    .setQuery(
+                        nearest(ImmutableList.of(0.3f, 0.8f, 0.1f), ImmutableList.of(1, 2, 4)))
+                    .setParams(SearchParams.newBuilder().setMaxSparseDims(2).build())
+                    .build())
+            .get();
+
+    assertFalse(points.isEmpty());
   }
 
   @Test
